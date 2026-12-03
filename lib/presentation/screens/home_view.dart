@@ -228,9 +228,23 @@ class HomeView extends ConsumerWidget {
       return SliverFillRemaining(
         hasScrollBody: false,
         child: Center(
-          child: Text(
-            message,
-            style: const TextStyle(color: Colors.white12, letterSpacing: 2, fontSize: 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                message,
+                style: const TextStyle(color: Colors.white12, letterSpacing: 2, fontSize: 10),
+              ),
+              if (category == _LibraryCategory.allTracks) ...[
+                const SizedBox(height: 10),
+                // Kerlyss is not only for local files: any song can be found and streamed.
+                const Text(
+                  'Find any song in Discover and stream it, or add your own files.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white24, fontSize: 11),
+                ),
+              ],
+            ],
           ),
         ),
       );

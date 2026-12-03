@@ -1,5 +1,5 @@
 name: kerlyss
-description: "A Unified Audio ecosystem for local, Spotify, and YouTube music."
+description: "Stream any song online, import Spotify playlists, and play your own local files, with Google Drive sync."
 version: 1.4.4+16
 
 environment:
