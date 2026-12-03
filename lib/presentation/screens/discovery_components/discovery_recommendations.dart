@@ -399,8 +399,8 @@ class _DiscoveryRecommendationsViewState extends ConsumerState<DiscoveryRecommen
           onDownload: () => widget.onDownload(song),
           onTap: () {
             if (!_guardTap()) return; // debounce Android double-tap
-            final playlist = songs.map((s) => SongMetadata.fromEntity(s)).toList();
-            ref.read(audioProvider.notifier).playPlaylist(playlist, index);
+            // Only the tapped song: a list of recommendations is not a playlist.
+            ref.read(audioProvider.notifier).playPlaylist([SongMetadata.fromEntity(song)], 0);
           },
           // Use extraMenuItems so the standard heart + menu is preserved
           // and the recommendation-specific actions are appended below.

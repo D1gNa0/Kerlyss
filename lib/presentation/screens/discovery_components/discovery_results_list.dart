@@ -30,8 +30,9 @@ class DiscoveryResultsList extends ConsumerWidget {
               song: song,
               onDownload: () => onDownload(song),
               onTap: () {
-                final playlist = results.map((s) => SongMetadata.fromEntity(s)).toList();
-                ref.read(audioProvider.notifier).playPlaylist(playlist, index);
+                // Only the tapped song: the rest of a search result list is not a playlist,
+                // so it must not be put into the queue.
+                ref.read(audioProvider.notifier).playPlaylist([SongMetadata.fromEntity(song)], 0);
               },
             );
           },

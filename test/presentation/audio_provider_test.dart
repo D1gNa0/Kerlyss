@@ -264,6 +264,43 @@ void main() {
       expect(notifier.state.originalPlaylist, isEmpty);
     });
 
+    test('Play next keeps the order songs were added; Add to queue goes to the end', () async {
+      final notifier = AudioNotifier(
+        mockLocalDownloadLibrary,
+        mockYoutubeService,
+        mockAudioService,
+        mockIsarDatabaseService,
+        mockSongRepository,
+      );
+
+      when(() => mockAudioService.setAudioQueue(any(), initialIndex: any(named: 'initialIndex'), play: any(named: 'play'))).thenAnswer((_) async => null);
+      when(() => mockAudioService.play()).thenAnswer((_) async => null);
+      when(() => mockAudioService.insertIntoQueue(any(), any())).thenAnswer((_) async => null);
+      when(() => mockAudioService.queueLength).thenReturn(1);
+      when(() => mockAudioService.currentIndex).thenReturn(0);
+
+      SongMetadata song(String name) => SongMetadata(
+            id: 'http://example.com/$name.mp3',
+            title: name,
+            artist: 'Artist $name',
+            duration: const Duration(minutes: 3),
+          );
+
+      final songs = [song('a'), song('b'), song('c'), song('d')];
+      await notifier.playPlaylist(songs, 0);
+      await Future.delayed(const Duration(milliseconds: 50));
+
+      await notifier.addNext(song('x'));
+      await notifier.addNext(song('y'));
+      await notifier.addLast(song('z'));
+
+      // x was added first, so it plays before y; both before the rest; z is last.
+      expect(
+        notifier.state.playlist.map((s) => s.title).toList(),
+        ['a', 'x', 'y', 'b', 'c', 'd', 'z'],
+      );
+    });
+
     test('shuffle avoids the same artist back-to-back when possible', () async {
       final notifier = AudioNotifier(
         mockLocalDownloadLibrary,

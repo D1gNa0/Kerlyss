@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'playback_spinner.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/entities/song_entity.dart';
@@ -25,6 +26,10 @@ class AetherSongTile extends ConsumerWidget {
   final Widget? trailing;
   final bool showAlbum;
   final bool showDownloadStatus;
+
+  /// Swipe right = Play next, swipe left = Add to queue. Turn off where the row is dragged for
+  /// something else (for example a list that can be re-ordered).
+  final bool enableSwipeActions;
   /// Extra items appended to the bottom of the standard "…" more-menu.
   /// Use this instead of [trailing] when you only need to add contextual
   /// actions (e.g. "Not interested") without losing the heart icon / standard items.
@@ -41,6 +46,7 @@ class AetherSongTile extends ConsumerWidget {
     this.trailing,
     this.showAlbum = false,
     this.showDownloadStatus = true,
+    this.enableSwipeActions = true,
     this.extraMenuItems,
     this.onExtraMenuItemSelected,
   });
@@ -108,7 +114,7 @@ class AetherSongTile extends ConsumerWidget {
     final isLoadingCurrent = isExactCurrent && playback.loading;
     final isSongPending = ref.watch(cloudSyncProvider.select((s) => s.isSongPending(song.id)));
 
-    return Padding(
+    final tile = Padding(
       padding: const EdgeInsets.only(bottom: 8.0),
       child: VercelHoverButton(
         onTap: onTap,
@@ -265,6 +271,55 @@ class AetherSongTile extends ConsumerWidget {
                 _buildMoreMenu(context, ref, isDownloaded),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+
+    if (!enableSwipeActions) return tile;
+
+    // Swipe right: Play next. Swipe left: Add to queue (end). The row never really goes away:
+    // confirmDismiss does the action and answers false, so the row just springs back.
+    return Dismissible(
+      key: ValueKey('swipe_${song.id}'),
+      dismissThresholds: const {
+        DismissDirection.startToEnd: 0.25,
+        DismissDirection.endToStart: 0.25,
+      },
+      background: _swipeBackground(Icons.playlist_play_rounded, 'Play next', Alignment.centerLeft),
+      secondaryBackground: _swipeBackground(Icons.queue_music_rounded, 'Add to queue', Alignment.centerRight),
+      confirmDismiss: (direction) async {
+        final metadata = SongMetadata.fromEntity(song);
+        if (direction == DismissDirection.startToEnd) {
+          ref.read(audioProvider.notifier).addNext(metadata);
+          ToastService.show(context, 'Will play next: ${song.title}');
+        } else {
+          ref.read(audioProvider.notifier).addLast(metadata);
+          ToastService.show(context, 'Added to queue: ${song.title}');
+        }
+        HapticFeedback.lightImpact();
+        return false;
+      },
+      child: tile,
+    );
+  }
+
+  Widget _swipeBackground(IconData icon, String label, Alignment alignment) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8.0),
+      child: Container(
+        alignment: alignment,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        decoration: BoxDecoration(
+          color: AetherColors.accentCyan.withValues(alpha: 0.18),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: AetherColors.accentCyan, size: 20),
+            const SizedBox(width: 8),
+            Text(label, style: const TextStyle(color: AetherColors.accentCyan, fontSize: 12, fontWeight: FontWeight.bold)),
           ],
         ),
       ),
