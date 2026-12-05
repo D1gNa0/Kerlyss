@@ -76,6 +76,9 @@ class AudioNotifier extends StateNotifier<AudioState> {
     }
   }
 
+  /// When the user asked for the current song, to measure how long the start took.
+  DateTime? _playRequestedAt;
+
   /// The song that was already retried once after a failed start (see _retryCurrentSongOnce).
   String _retriedSongId = '';
 
@@ -162,6 +165,17 @@ class AudioNotifier extends StateNotifier<AudioState> {
 
           if (status == PlaybackStatus.playing) {
             _forcePlayingUntil = null;
+            final requestedAt = _playRequestedAt;
+            if (requestedAt != null) {
+              _playRequestedAt = null;
+              final startMs = DateTime.now().difference(requestedAt).inMilliseconds;
+              // Slow starts go to the log file; normal ones stay out of it.
+              if (startMs > 3000) {
+                Log.event('Playback: "${state.currentSong.title}" took $startMs ms from tap to sound');
+              } else {
+                Log.d('Playback: started in $startMs ms');
+              }
+            }
           }
 
       // Detect premature completion (stream failure masquerading as "completed").
@@ -586,6 +600,7 @@ class AudioNotifier extends StateNotifier<AudioState> {
       _lastPlayKey = playKey;
       _lastPlayAt = playTime;
       _retriedSongId = ''; // a new user request may retry a failing song once again
+      _playRequestedAt = playTime;
 
       final requestId = ++_playRequestId;
       _isRestoringSession = false;
@@ -809,6 +824,10 @@ class AudioNotifier extends StateNotifier<AudioState> {
           Log.w('Playback: nudge failed', e);
           return;
         }
+      }
+      if (mounted && requestId == _playRequestId && intent == _playIntent) {
+        Log.w('Playback: "${state.currentSong.title}" is still not playing 12 s after the tap '
+            '(status=${state.status.name}, enginePlaying=${_audioService.playing})');
       }
     }());
   }

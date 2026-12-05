@@ -6,7 +6,11 @@ import 'package:kerlyss/core/services/logger_service.dart';
 import 'package:kerlyss/presentation/theme/aether_colors.dart';
 import 'package:kerlyss/core/services/stream_resolution_cache.dart';
 import 'package:kerlyss/core/services/youtube_hints.dart';
+import 'package:kerlyss/core/utils/first_success.dart';
 import 'package:kerlyss/main.dart';
+
+/// A manifest together with the YouTube client that produced it (null = the library default).
+typedef _ManifestResult = ({StreamManifest manifest, String? client});
 
 class _CachedPipedUrl {
   final String url;
@@ -194,24 +198,43 @@ class YoutubeProxyServer {
 
     // null = the library's default client list (last resort)
     final attempts = <String?>[..._clientTryOrder(), null];
-    for (final clientName in attempts) {
-      try {
-        final Future<StreamManifest> request = clientName == null
-            ? yt.videos.streamsClient.getManifest(videoId)
-            : yt.videos.streamsClient.getManifest(videoId, ytClients: [_clientsByName[clientName]!]);
-        // A client that hangs must not stall the song: give up after 6 s and try the next one.
-        final candidate = await request.timeout(const Duration(seconds: 6));
-        if (candidate.audioOnly.isNotEmpty || candidate.muxed.isNotEmpty) {
-          manifest = candidate;
-          manifestClient = clientName;
-          break;
-        }
-      } catch (e) {
-        lastError = e;
-        Log.d('YoutubeProxyServer: Manifest via ${clientName ?? 'default'} failed for $videoId: $e');
-      }
+
+    // The clients are NOT tried one after another any more (6 s each made a song wait up to
+    // 24 s). The best client starts first; the next one joins when the first one failed, or
+    // when it has not answered after 2.5 s. The first usable manifest wins.
+    final tasks = <Future<_ManifestResult> Function()>[
+      for (final clientName in attempts)
+        () async {
+          final Future<StreamManifest> request = clientName == null
+              ? yt.videos.streamsClient.getManifest(videoId)
+              : yt.videos.streamsClient.getManifest(videoId, ytClients: [_clientsByName[clientName]!]);
+          return (manifest: await request, client: clientName);
+        },
+    ];
+    try {
+      final winner = await firstSuccess<_ManifestResult>(
+        tasks,
+        stagger: const Duration(milliseconds: 2500),
+        timeout: const Duration(seconds: 8),
+        accept: (r) => r.manifest.audioOnly.isNotEmpty || r.manifest.muxed.isNotEmpty,
+        onFailure: (index, error) {
+          lastError = error;
+          Log.d('YoutubeProxyServer: Manifest via ${attempts[index] ?? 'default'} failed for $videoId: $error');
+        },
+      );
+      manifest = winner.manifest;
+      manifestClient = winner.client;
+    } catch (e) {
+      lastError = e;
     }
-    Log.d('⏱ [TIMING] manifest for $videoId took ${stopwatch.elapsedMilliseconds} ms (client: ${manifestClient ?? 'none'})');
+
+    final manifestMs = stopwatch.elapsedMilliseconds;
+    if (manifestMs > 3000) {
+      // Slow starts are written to the log file, so they can be investigated later.
+      Log.event('YoutubeProxyServer: slow manifest for $videoId: $manifestMs ms (client ${manifestClient ?? 'none'})');
+    } else {
+      Log.d('⏱ [TIMING] manifest for $videoId took $manifestMs ms (client: ${manifestClient ?? 'none'})');
+    }
 
     if (manifest == null) {
       throw lastError ?? Exception('No compatible streams available for video $videoId.');
@@ -411,7 +434,12 @@ class YoutubeProxyServer {
             }
           }
 
-          Log.d('⏱ [TIMING] YouTube search for "$queryStr" finished after ${requestStopwatch.elapsedMilliseconds} ms');
+          final searchMs = requestStopwatch.elapsedMilliseconds;
+          if (searchMs > 3000) {
+            Log.event('YoutubeProxyServer: slow YouTube search: $searchMs ms');
+          } else {
+            Log.d('⏱ [TIMING] YouTube search for "$queryStr" finished after $searchMs ms');
+          }
 
           // Cache resolved video ID to prevent redundant subsequent queries
           if (videoId.isNotEmpty) {
@@ -584,7 +612,13 @@ class YoutubeProxyServer {
 
           headersSent = true;
           _onStreamSuccess(videoId, upstreamInfo);
-          Log.d('⏱ [TIMING] first byte for $videoId after ${requestStopwatch.elapsedMilliseconds} ms (${_describe(upstreamInfo)})');
+          final firstByteMs = requestStopwatch.elapsedMilliseconds;
+          if (firstByteMs > 4000) {
+            Log.event('YoutubeProxyServer: slow start for $videoId: first byte after $firstByteMs ms '
+                '(${_describe(upstreamInfo)}, client ${_clientOf(upstreamInfo) ?? '?'})');
+          } else {
+            Log.d('⏱ [TIMING] first byte for $videoId after $firstByteMs ms (${_describe(upstreamInfo)})');
+          }
 
           if (isHeadRequest) {
             return;
