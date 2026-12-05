@@ -68,16 +68,6 @@ class AudioNotifier extends StateNotifier<AudioState> {
   /// same lock as [_isNavigatingQueue].
   int? _hydratingRequestId;
 
-  /// How many "Play next" songs are waiting right behind the playing one. A new "Play next" goes
-  /// BEHIND them (first added plays first), still before the rest of the queue.
-  int _playNextCount = 0;
-
-  /// Moving one step forward uses up one "Play next" song; any other jump forgets the counter.
-  void _trackQueueMove(int fromIndex, int toIndex) {
-    if (_playNextCount == 0 || toIndex == fromIndex) return;
-    _playNextCount = toIndex == fromIndex + 1 ? _playNextCount - 1 : 0;
-  }
-
   /// Waits (at most 5 s) until a long queue has finished loading in the background, so
   /// inserting a song into the engine queue cannot land in the wrong place.
   Future<void> _waitForQueueLoaded() async {
@@ -202,7 +192,6 @@ class AudioNotifier extends StateNotifier<AudioState> {
       if (index != state.currentIndex && index >= 0 && index < state.playlist.length) {
         final nextSong = state.playlist[index];
         Log.d('▶️ [ENGINE_PLAYING] Audio engine switched active track to index $index -> "${nextSong.title}" by "${nextSong.artist}" (ID: ${nextSong.id})');
-        _trackQueueMove(state.currentIndex, index);
         state = state.copyWith(
           currentIndex: index,
           currentSong: nextSong,
@@ -597,7 +586,6 @@ class AudioNotifier extends StateNotifier<AudioState> {
       _lastPlayKey = playKey;
       _lastPlayAt = playTime;
       _retriedSongId = ''; // a new user request may retry a failing song once again
-      _playNextCount = 0;
 
       final requestId = ++_playRequestId;
       _isRestoringSession = false;
@@ -947,11 +935,11 @@ class AudioNotifier extends StateNotifier<AudioState> {
   }
 
   /// Keeps [AudioState.originalPlaylist] in sync when "play next" is used while shuffled.
-  void _insertIntoOriginalAfterCurrent(SongMetadata song, {int offset = 0}) {
+  void _insertIntoOriginalAfterCurrent(SongMetadata song) {
     if (state.originalPlaylist.isEmpty) return;
     final origin = List<SongMetadata>.from(state.originalPlaylist);
     final at = origin.indexWhere((s) => s.id == state.currentSong.id);
-    origin.insert(at >= 0 ? min(at + 1 + offset, origin.length) : origin.length, song);
+    origin.insert(at >= 0 ? at + 1 : origin.length, song);
     state = state.copyWith(originalPlaylist: origin);
   }
 
@@ -966,7 +954,6 @@ class AudioNotifier extends StateNotifier<AudioState> {
   Future<void> toggleShuffle() async {
     if (_isNavigatingQueue || _hydratingRequestId != null) return;
 
-    _playNextCount = 0;
     final enable = !state.isShuffleEnabled;
     final playlist = state.playlist;
     final idx = state.currentIndex;
@@ -1057,20 +1044,19 @@ class AudioNotifier extends StateNotifier<AudioState> {
     }
   }
 
-  /// "Play next": right behind the playing song, and behind earlier "Play next" songs
-  /// (first added plays first). The rest of the queue follows after them.
+  /// "Play next": right behind the playing song. The newest "Play next" plays first
+  /// (like YouTube Music and Apple Music); "Add to queue" is the one that waits at the end.
   Future<void> addNext(SongMetadata song) async {
     if (state.playlist.isEmpty) {
       await playPlaylist([song], 0);
       return;
     }
     await _waitForQueueLoaded();
-    final insertAt = min(state.playlist.length, state.currentIndex + 1 + _playNextCount);
+    final insertAt = min(state.playlist.length, state.currentIndex + 1);
     final newPlaylist = List<SongMetadata>.from(state.playlist);
     newPlaylist.insert(insertAt, song);
     state = state.copyWith(playlist: newPlaylist);
-    _insertIntoOriginalAfterCurrent(song, offset: _playNextCount);
-    _playNextCount++;
+    _insertIntoOriginalAfterCurrent(song);
 
     final source = await _buildAudioSource(song);
     await _audioService.insertIntoQueue(insertAt, source);
@@ -1101,7 +1087,6 @@ class AudioNotifier extends StateNotifier<AudioState> {
     if (newIndex < 0 || newIndex > state.playlist.length) return;
     
     if (oldIndex < newIndex) newIndex -= 1;
-    _playNextCount = 0; // the user re-ordered the queue by hand
 
     final newPlaylist = List<SongMetadata>.from(state.playlist);
     final item = newPlaylist.removeAt(oldIndex);
@@ -1123,7 +1108,6 @@ class AudioNotifier extends StateNotifier<AudioState> {
 
   Future<void> removeFromQueue(int index) async {
     if (index < 0 || index >= state.playlist.length) return;
-    _playNextCount = 0;
     final newPlaylist = List<SongMetadata>.from(state.playlist);
     final removedSong = newPlaylist.removeAt(index);
     if (state.originalPlaylist.isNotEmpty) {
@@ -1162,7 +1146,6 @@ class AudioNotifier extends StateNotifier<AudioState> {
       final nextIndex = (state.currentIndex + 1) % state.playlist.length;
       final nextSong = state.playlist[nextIndex];
       Log.d('Audio: Seeking next track "${nextSong.title}" at index $nextIndex');
-      _trackQueueMove(state.currentIndex, nextIndex);
       state = state.copyWith(currentIndex: nextIndex, currentSong: nextSong);
       _updateAudioFormatInfo(nextSong);
       globalAudioHandler.setMediaFromSong(nextSong);
@@ -1192,7 +1175,6 @@ class AudioNotifier extends StateNotifier<AudioState> {
     try {
       _isNavigatingQueue = true;
       final song = state.playlist[index];
-      _trackQueueMove(state.currentIndex, index);
       state = state.copyWith(currentIndex: index, currentSong: song, clearError: true);
       _updateAudioFormatInfo(song);
       globalAudioHandler.setMediaFromSong(song);
@@ -1226,7 +1208,6 @@ class AudioNotifier extends StateNotifier<AudioState> {
       final prevIndex = (state.currentIndex - 1 + state.playlist.length) % state.playlist.length;
       final prevSong = state.playlist[prevIndex];
       Log.d('Audio: Seeking previous track "${prevSong.title}" at index $prevIndex');
-      _trackQueueMove(state.currentIndex, prevIndex);
       state = state.copyWith(currentIndex: prevIndex, currentSong: prevSong);
       _updateAudioFormatInfo(prevSong);
       globalAudioHandler.setMediaFromSong(prevSong);

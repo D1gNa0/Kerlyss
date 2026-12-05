@@ -264,7 +264,7 @@ void main() {
       expect(notifier.state.originalPlaylist, isEmpty);
     });
 
-    test('Play next keeps the order songs were added; Add to queue goes to the end', () async {
+    test('Play next puts the newest song first; Add to queue goes to the end', () async {
       final notifier = AudioNotifier(
         mockLocalDownloadLibrary,
         mockYoutubeService,
@@ -294,10 +294,10 @@ void main() {
       await notifier.addNext(song('y'));
       await notifier.addLast(song('z'));
 
-      // x was added first, so it plays before y; both before the rest; z is last.
+      // y was added last, so it plays first; both before the rest; z waits at the end.
       expect(
         notifier.state.playlist.map((s) => s.title).toList(),
-        ['a', 'x', 'y', 'b', 'c', 'd', 'z'],
+        ['a', 'y', 'x', 'b', 'c', 'd', 'z'],
       );
     });
 

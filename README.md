@@ -20,7 +20,7 @@ Kerlyss is a music player for **Windows** and **Android**. You do not need a mus
 - Downloaded songs are available offline.
 
 ### 🎚️ A proper player
-- Queue with **Play next** (right after the current song, in the order you added them) and **Add to queue** (at the end). Re-order or remove songs in the queue view.
+- Queue with **Play next** (right after the current song; the newest one plays first) and **Add to queue** (at the end). Re-order or remove songs in the queue view.
 - **Swipe a song right to play it next, left to add it to the queue.**
 - Shuffle, repeat, sleep timer, equalizer, gapless playback.
 - Playlists and favorites.
