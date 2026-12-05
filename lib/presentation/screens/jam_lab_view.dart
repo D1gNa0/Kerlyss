@@ -7,7 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/services/jam_log.dart';
 import '../../core/services/jam_probe.dart';
+import '../../core/services/logger_service.dart';
 import '../../core/services/jam_state.dart';
 import '../common/aether_title_bar.dart';
 import '../state/cloud_sync_provider.dart';
@@ -59,6 +61,7 @@ class _JamLabViewState extends ConsumerState<JamLabView> {
   Timer? _pollTimer;
   Timer? _heartbeatTimer;
   Timer? _uiTimer;
+  Timer? _summaryTimer;
   bool _writeBusy = false;
   bool _writeAgain = false;
   bool _readBusy = false;
@@ -73,13 +76,16 @@ class _JamLabViewState extends ConsumerState<JamLabView> {
     // No e-mail in the label: the log is meant to be copied and shared.
     _who = '${Platform.operatingSystem}-${DateTime.now().millisecondsSinceEpoch % 9000 + 1000}';
     _probe = JamProbe(({bool forceRefresh = false}) => service.driveApiForFeatures(forceRefresh: forceRefresh));
+    JamLog.write('---- Jam Lab opened on $_who (${Platform.operatingSystemVersion}) ----');
   }
 
   @override
   void dispose() {
+    if (_jamOn) JamLog.write('Screen closed while the jam was on. ${_summaryText()}');
     _pollTimer?.cancel();
     _heartbeatTimer?.cancel();
     _uiTimer?.cancel();
+    _summaryTimer?.cancel();
     _friendIdController.dispose();
     _emailController.dispose();
     super.dispose();
@@ -96,6 +102,19 @@ class _JamLabViewState extends ConsumerState<JamLabView> {
       _log.insert(0, '$stamp  $text');
       if (_log.length > 300) _log.removeLast();
     });
+    _persist(text);
+  }
+
+  /// Every line goes to jam_lab.log. Problems and the key steps also go to the normal log
+  /// (kerlyss.log), so a normal "Report a Problem" shows them too.
+  void _persist(String text) {
+    JamLog.write(text);
+    if (text.contains('FAILED')) {
+      Log.w('Jam: $text');
+    } else if (text.startsWith('JAM ') || text.startsWith('Clock check') || text.startsWith('Created') ||
+        text.startsWith('Shared') || text.startsWith('Stress') || text.startsWith('SUMMARY')) {
+      Log.event('Jam: $text');
+    }
   }
 
   Future<void> _run(String label, Future<void> Function() action) async {
@@ -125,6 +144,9 @@ class _JamLabViewState extends ConsumerState<JamLabView> {
   }
 
   static String _delayText(Duration d) => '${(d.inMilliseconds / 1000).toStringAsFixed(1)} s';
+
+  String _summaryText() => 'SUMMARY: ${_probe.requests} Drive requests, ${_probe.failures} errors, '
+      'rev $_rev written, delay ${_stats.summary}';
 
   // ───────────────────────── setup ─────────────────────────
 
@@ -162,7 +184,10 @@ class _JamLabViewState extends ConsumerState<JamLabView> {
     if (!mounted) return;
     setState(() => _jamOn = true);
     _startTimers();
-    _add('JAM ON: poll every $_pollSeconds s, heartbeat every ${_heartbeatSeconds()} s${_stress ? ' (STRESS MODE)' : ''}');
+    _add('JAM ON: poll every $_pollSeconds s, heartbeat every ${_heartbeatSeconds()} s${_stress ? ' (STRESS MODE)' : ''}, '
+        'public read ${_friendFilePublic ? 'yes' : 'no'}');
+    _summaryTimer?.cancel();
+    _summaryTimer = Timer.periodic(const Duration(seconds: 60), (_) => _add(_summaryText()));
     unawaited(_scheduleWrite());
   }
 
@@ -170,8 +195,10 @@ class _JamLabViewState extends ConsumerState<JamLabView> {
     _pollTimer?.cancel();
     _heartbeatTimer?.cancel();
     _uiTimer?.cancel();
-    _pollTimer = _heartbeatTimer = _uiTimer = null;
+    _summaryTimer?.cancel();
+    _pollTimer = _heartbeatTimer = _uiTimer = _summaryTimer = null;
     setState(() => _jamOn = false);
+    _add(_summaryText());
     _add('JAM OFF');
   }
 

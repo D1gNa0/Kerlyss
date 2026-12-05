@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../presentation/common/error_report_dialog.dart';
 import 'app_storage_paths.dart';
+import 'jam_log.dart';
 import 'log_buffer.dart';
 import 'log_sanitizer.dart';
 import 'logger_service.dart';
@@ -269,8 +270,14 @@ class ErrorReporter {
       script = await PersistentLogFile.tailOf(File('${dir.path}/update.log'), updateScriptLines);
     } catch (_) {}
 
-    if (script.isEmpty) return lines;
-    return [...lines, '--- update.log (Windows updater script) ---', ...script];
+    // Only present after the hidden Jam Lab test screen was used.
+    final jam = await JamLog.tail(40);
+
+    return [
+      ...lines,
+      if (script.isNotEmpty) ...['--- update.log (Windows updater script) ---', ...script],
+      if (jam.isNotEmpty) ...['--- jam_lab.log (Jam test screen) ---', ...jam],
+    ];
   }
 
   /// Full sanitized report (what the dialog previews and what goes to the clipboard).
